@@ -1,4 +1,4 @@
-# 📱 柚月小手机 (Yuzuki's Little Phone) / gaigai-phone
+# 📱 鸭梨手机
 
 一个为 SillyTavern（酒馆）量身定制的**超拟真、高交互虚拟手机系统**。
 打破传统文字 RP 的枯燥，让你的角色拥有真实的现代社交生活！通过微信聊天、刷朋友圈、看微博热搜、甚至是拨打视频通话，带来前所未有的沉浸式扮演体验。
@@ -63,18 +63,18 @@
 
 1. 打开 SillyTavern 的“扩展”面板，点击“安装扩展”。
 2. 粘贴 Git 仓库地址：
-   - GitHub：`https://github.com/CJ67I/yuzuki-phone-seedream.git`
+   - GitHub：`https://github.com/CJ67I/yali-phone.git`
 3. 安装稳定版时分支留空（默认使用 `main`）。
-4. 安装完成后刷新页面，在顶部导航栏或扩展菜单中找到“柚月の手机·Seedream”图标。
+4. 安装完成后刷新页面，在顶部导航栏或扩展菜单中找到“鸭梨手机”图标。
 5. （可选）在设置中配置 Seedream / AtlasCloud API Key、TTS 密钥和独立 API 密钥。
 
 ### 手动安装
 
-将仓库文件夹命名为 `yuzuki-phone-seedream`，放入
-`SillyTavern/public/scripts/extensions/third-party/yuzuki-phone-seedream/`，确认该目录下直接包含
+将仓库文件夹命名为 `yali-phone`，放入
+`SillyTavern/public/scripts/extensions/third-party/yali-phone/`，确认该目录下直接包含
 `manifest.json`、`index.js` 和 `phone.css`，然后重启 SillyTavern。
 
-> 请勿安装到 `public/plugins/`。本分支扩展目录名是 `yuzuki-phone-seedream`，可与残留的原版 `yuzuki-phone` 目录并存；若原版仍在加载，请在扩展面板中禁用原版，只保留本扩展。
+> 请勿安装到 `public/plugins/`。本扩展目录名是 `yali-phone`；若仍装有旧版 `yuzuki-phone` / `yuzuki-phone-seedream`，请在扩展面板中禁用旧版，只保留本扩展。
 
 ---
 *Powered by yuzuki with ❤️*

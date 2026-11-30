@@ -1,4 +1,4 @@
-# Yuzuki Phone Project Instructions
+# 鸭梨手机 Project Instructions
 
 ## Mandatory Startup Step
 
