@@ -65,8 +65,9 @@
 2. 粘贴 Git 仓库地址：
    - GitHub：`https://github.com/CJ67I/yali-phone.git`
 3. 安装稳定版时分支留空（默认使用 `main`）。
-4. 安装完成后刷新页面，在顶部导航栏或扩展菜单中找到“鸭梨手机”图标。
-5. （可选）在设置中配置 Seedream / AtlasCloud API Key、TTS 密钥和独立 API 密钥。
+4. 安装完成后**整页刷新**。入口在顶部「扩展 / 魔法棒」菜单里的 **「鸭梨手机」**（手机图标）；顶栏也会有一个手机图标兜底。
+5. 若仍找不到：扩展面板里确认只启用了 `yali-phone`，并**禁用**旧的 `yuzuki-phone` / `yuzuki-phone-seedream`（旧版标记会挡住新入口）。
+6. （可选）在设置中配置 Seedream / AtlasCloud API Key、TTS 密钥和独立 API 密钥。
 
 ### 手动安装
 

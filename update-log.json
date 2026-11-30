@@ -3,6 +3,7 @@
         "1.4.4": {
             "date": "2026-07-30",
             "items": [
+                "【修复】修复与旧版扩展并存时魔法棒入口被旧标记挡住、菜单重建后入口消失的问题。",
                 "【调整】项目改名为「鸭梨手机」，扩展目录与仓库改为 yali-phone。",
                 "【新增】接入 AtlasCloud Seedream 生图（异步提交 generateImage + 轮询 prediction）。",
                 "【调整】扩展标识与安装目录改为 yali-phone（旧名 yuzuki-phone-seedream）。",

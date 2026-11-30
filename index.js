@@ -18,7 +18,7 @@ import { tokenizeWangxiangTaskTags } from './apps/wangxiang/wangxiang-task-parse
 
 const ST_PHONE_BASE_URL = new URL('./', import.meta.url).href;
 const ST_PHONE_VERSION = '1.4.4';
-const ST_PHONE_CSS_REVISION = '20260301-yali-rename';
+const ST_PHONE_CSS_REVISION = '20260301-entry-fix';
 const ST_PHONE_HONEY_ASSET_REVISION = '20260726-video-visibility';
 const ST_PHONE_GLOBAL_CSS_URL = new URL(`./phone.css?v=${ST_PHONE_VERSION}&r=${ST_PHONE_CSS_REVISION}`, import.meta.url).href;
 const ST_PHONE_HONEY_MODULE_URL = new URL(`./apps/honey/honey-app.js?v=${ST_PHONE_VERSION}&r=${ST_PHONE_HONEY_ASSET_REVISION}`, import.meta.url).href;
@@ -57,13 +57,16 @@ const ST_PHONE_CURRENT_UPDATE = {
 };
 
 // 🔥 防重复加载检查（放在最前面，避免任何代码执行）
-// 使用独立标记，避免与残留的原版 yuzuki-phone 互相挡住加载
-if (window.GGP_YaliPhone_Loaded || window.GGP_YuzukiPhoneSeedream_Loaded) {
+// 只认本扩展标记。切勿把旧版 GGP_YuzukiPhoneSeedream_Loaded 当成已加载，
+// 否则残留旧扩展会挡住「鸭梨手机」整包初始化，魔法棒入口直接消失。
+if (window.GGP_YaliPhone_Loaded) {
     console.warn('⚠️ 鸭梨手机 已加载，跳过重复初始化');
 } else {
     window.GGP_YaliPhone_Loaded = true;
-    window.GGP_YuzukiPhoneSeedream_Loaded = true;
     console.log(`🚀 鸭梨手机 v${ST_PHONE_VERSION} 启动`);
+    if (window.GGP_YuzukiPhoneSeedream_Loaded) {
+        console.warn('⚠️ 检测到旧版柚月手机标记仍在；请在扩展面板禁用 yuzuki-phone / yuzuki-phone-seedream，只保留 yali-phone。');
+    }
 
     // 🔥 核心模块（启动时加载）- 只加载最必要的
     let APPS, PhoneStorage;
@@ -4486,77 +4489,115 @@ if (window.GGP_YaliPhone_Loaded || window.GGP_YuzukiPhoneSeedream_Loaded) {
         scheduleInject();
     }
 
-    // 创建顶部面板按钮
+    // 创建顶部面板按钮（可重复调用：酒馆重建魔法棒菜单后会自动补回入口）
     function createTopPanel() {
-        const extensionsMenu = document.getElementById('extensionsMenu');
+        const extensionsMenu = document.getElementById('extensionsMenu')
+            || document.getElementById('extensions_menu')
+            || document.querySelector('#extensionsMenu, #extensions_menu, .extensions_menu');
         const topSettingsHolder = document.getElementById('top-settings-holder');
-        const toolPanelHost = extensionsMenu || topSettingsHolder;
-        if (!toolPanelHost) {
+        if (!extensionsMenu && !topSettingsHolder) {
             console.error('❌ 找不到手机入口挂载点');
             return;
         }
 
-        const oldPanel = document.getElementById('phone-panel-holder');
-        if (oldPanel) oldPanel.remove();
-        const oldTrigger = document.getElementById('phoneDrawerToolEntry');
-        if (oldTrigger) oldTrigger.remove();
-
-        const isEnabled = settings?.enabled ?? true;
+        const isEnabled = (getRuntimeSettings?.() || settings)?.enabled ?? true;
         const iconStyle = isEnabled ? '' : 'opacity: 0.4; filter: grayscale(1);';
-        const statusText = isEnabled ? '已启用' : '已禁用';
+        const statusText = isEnabled ? '已启用' : '已休眠';
 
-        const triggerHTML = extensionsMenu ? `
-            <div id="phoneDrawerToolEntry" class="extension_container interactable" tabindex="0">
-                <div id="phoneDrawerToolRow" class="list-group-item flex-container flexGap5 interactable"
-                     tabindex="0"
-                     role="listitem"
-                     title="鸭梨手机 (${statusText})">
-                    <div id="phoneDrawerIcon" class="fa-fw fa-solid fa-mobile-screen-button extensionsMenuExtensionButton"
-                         style="position:relative; ${iconStyle}"
+        // 面板本体只建一次
+        if (!document.getElementById('phone-panel-holder')) {
+            const panelHTML = `
+                <div id="phone-panel-holder" class="drawer" style="background:transparent!important; box-shadow:none!important; backdrop-filter:none!important; -webkit-backdrop-filter:none!important; border:none!important;">
+                    <div id="phone-panel" class="phone-panel-hidden" style="display:none !important; visibility:hidden !important; opacity:0 !important; pointer-events:none !important; position:absolute !important; width:0 !important; height:0 !important; overflow:hidden !important;">
+                        <div id="phone-panel-header" class="fa-solid fa-grip drag-grabber" style="display:none !important;"></div>
+                        <div id="phone-panel-content">
+                        </div>
+                    </div>
+                </div>
+            `;
+            (document.body || topSettingsHolder).insertAdjacentHTML('beforeend', panelHTML);
+        }
+
+        // 魔法棒菜单：带文字的标准入口
+        if (extensionsMenu && !extensionsMenu.querySelector('#phoneDrawerToolEntry')) {
+            document.getElementById('phoneDrawerToolEntry')?.remove();
+            extensionsMenu.insertAdjacentHTML('afterbegin', `
+                <div id="phoneDrawerToolEntry" class="extension_container interactable" tabindex="0">
+                    <div id="phoneDrawerToolRow" class="list-group-item flex-container flexGap5 interactable"
+                         tabindex="0"
+                         role="listitem"
+                         title="鸭梨手机 (${statusText})">
+                        <div id="phoneDrawerIcon" class="fa-fw fa-solid fa-mobile-screen-button extensionsMenuExtensionButton"
+                             style="position:relative; ${iconStyle}"
+                             tabindex="0"
+                             role="button">
+                            <span id="phone-badge" class="badge-notification" style="display:none; position:absolute; top:-4px; right:-6px;"></span>
+                        </div>
+                        <span>鸭梨手机</span>
+                    </div>
+                </div>
+            `);
+        }
+
+        // 顶栏兜底图标：魔法棒不好找时仍能看见手机入口
+        if (topSettingsHolder && !document.getElementById('phoneDrawerTopBarEntry')) {
+            topSettingsHolder.insertAdjacentHTML('beforeend', `
+                <div id="phoneDrawerTopBarEntry" class="extension_container interactable" tabindex="0" role="button"
+                     title="鸭梨手机 (${statusText})"
+                     style="position:relative; display:flex; align-items:center; justify-content:center; min-width:38px; min-height:38px; cursor:pointer;">
+                    <div id="phoneDrawerTopBarIcon" class="fa-fw fa-solid fa-mobile-screen-button"
+                         style="position:relative; display:flex; align-items:center; justify-content:center; width:100%; height:100%; ${iconStyle}"
                          tabindex="0"
                          role="button">
-                        <span id="phone-badge" class="badge-notification" style="display:none; position:absolute; top:-4px; right:-6px;"></span>
-                    </div>
-                    <span>鸭梨手机</span>
-                </div>
-            </div>
-        ` : `
-            <div id="phoneDrawerToolEntry" class="extension_container interactable" tabindex="0" role="button"
-                 title="鸭梨手机 (${statusText})"
-                 style="position:relative; display:flex; align-items:center; justify-content:center; min-width:38px; min-height:38px;">
-                <div id="phoneDrawerIcon" class="fa-fw fa-solid fa-mobile-screen-button"
-                     style="position:relative; display:flex; align-items:center; justify-content:center; width:100%; height:100%; ${iconStyle}"
-                     tabindex="0"
-                     role="button">
-                    <span id="phone-badge" class="badge-notification" style="display:none; position:absolute; top:1px; right:1px;"></span>
-                </div>
-            </div>
-        `;
-
-        // 🔥 面板本体单独挂到根层，避免工具面板 transform 影响 fixed 抽屉定位
-        const panelHTML = `
-            <div id="phone-panel-holder" class="drawer" style="background:transparent!important; box-shadow:none!important; backdrop-filter:none!important; -webkit-backdrop-filter:none!important; border:none!important;">
-                <div id="phone-panel" class="phone-panel-hidden" style="display:none !important; visibility:hidden !important; opacity:0 !important; pointer-events:none !important; position:absolute !important; width:0 !important; height:0 !important; overflow:hidden !important;">
-                    <div id="phone-panel-header" class="fa-solid fa-grip drag-grabber" style="display:none !important;"></div>
-                    <div id="phone-panel-content">
+                        <span class="badge-notification phone-topbar-badge" style="display:none; position:absolute; top:1px; right:1px;"></span>
                     </div>
                 </div>
-            </div>
-        `;
+            `);
+        }
 
-        toolPanelHost.insertAdjacentHTML('afterbegin', triggerHTML);
-        (document.body || topSettingsHolder).insertAdjacentHTML('beforeend', panelHTML);
+        // 无魔法棒菜单时，把主触发器挂到顶栏（复用原 id，绑定逻辑不变）
+        if (!extensionsMenu && topSettingsHolder && !document.getElementById('phoneDrawerToolEntry')) {
+            topSettingsHolder.insertAdjacentHTML('beforeend', `
+                <div id="phoneDrawerToolEntry" class="extension_container interactable" tabindex="0" role="button"
+                     title="鸭梨手机 (${statusText})"
+                     style="position:relative; display:flex; align-items:center; justify-content:center; min-width:38px; min-height:38px;">
+                    <div id="phoneDrawerIcon" class="fa-fw fa-solid fa-mobile-screen-button"
+                         style="position:relative; display:flex; align-items:center; justify-content:center; width:100%; height:100%; ${iconStyle}"
+                         tabindex="0"
+                         role="button">
+                        <span id="phone-badge" class="badge-notification" style="display:none; position:absolute; top:1px; right:1px;"></span>
+                    </div>
+                </div>
+            `);
+        }
 
         const drawerEntry = document.getElementById('phoneDrawerToolEntry');
         const drawerIcon = document.getElementById('phoneDrawerIcon');
         const drawerPanel = document.getElementById('phone-panel');
+        const topBarEntry = document.getElementById('phoneDrawerTopBarEntry');
         const triggerTarget = drawerEntry || drawerIcon;
 
         applyPhonePanelDesktopPosition();
         bindPhonePanelDesktopDockDrag(drawerPanel);
 
-        // 🔥 新增：长按控制全局主开关逻辑
-        if (triggerTarget && drawerIcon && drawerPanel) {
+        if (topBarEntry && topBarEntry.dataset.phoneBound !== '1' && drawerPanel) {
+            topBarEntry.dataset.phoneBound = '1';
+            topBarEntry.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (isPhoneFeatureEnabled()) {
+                    if (!drawerPanel.classList.contains('phone-panel-open') && !checkBetaLock()) return;
+                    const icon = drawerIcon || document.getElementById('phoneDrawerTopBarIcon');
+                    toggleDrawer(icon || topBarEntry, drawerPanel);
+                } else {
+                    showUnifiedPhoneNotification('提示', '手机已休眠，请长按魔法棒里的手机图标开启', '⚠️');
+                }
+            });
+        }
+
+        // 🔥 新增：长按控制全局主开关逻辑（入口重建后只绑定一次）
+        if (triggerTarget && drawerIcon && drawerPanel && triggerTarget.dataset.phoneBound !== '1') {
+            triggerTarget.dataset.phoneBound = '1';
             let pressTimer;
             let isLongPress = false;
             let suppressNextClickUntil = 0;
@@ -4636,6 +4677,43 @@ if (window.GGP_YaliPhone_Loaded || window.GGP_YuzukiPhoneSeedream_Loaded) {
             triggerTarget.addEventListener('contextmenu', (e) => e.preventDefault()); // 禁用右键防止弹菜单
             triggerTarget.addEventListener('keydown', onKeyDown);
         }
+    }
+
+    function ensurePhoneEntryMounted() {
+        const menu = document.getElementById('extensionsMenu')
+            || document.getElementById('extensions_menu')
+            || document.querySelector('#extensionsMenu, #extensions_menu, .extensions_menu');
+        const top = document.getElementById('top-settings-holder');
+        const hasMenuEntry = !!menu?.querySelector?.('#phoneDrawerToolEntry');
+        const hasTopEntry = !!document.getElementById('phoneDrawerTopBarEntry')
+            || !!document.getElementById('phoneDrawerToolEntry');
+        if ((menu && !hasMenuEntry) || (top && !hasTopEntry) || !document.getElementById('phone-panel-holder')) {
+            createTopPanel();
+        }
+    }
+
+    function startPhoneEntryWatcher() {
+        if (window.__yaliPhoneEntryWatcherStarted) return;
+        window.__yaliPhoneEntryWatcherStarted = true;
+        const observeTargets = [
+            document.getElementById('extensionsMenu'),
+            document.getElementById('extensions_menu'),
+            document.getElementById('top-settings-holder'),
+            document.body
+        ].filter(Boolean);
+        if (typeof MutationObserver !== 'undefined' && observeTargets.length > 0) {
+            let timer = null;
+            const observer = new MutationObserver(() => {
+                if (timer) clearTimeout(timer);
+                timer = setTimeout(ensurePhoneEntryMounted, 300);
+            });
+            observeTargets.forEach((node) => {
+                try {
+                    observer.observe(node, { childList: true, subtree: true });
+                } catch (e) { /* ignore */ }
+            });
+        }
+        setInterval(ensurePhoneEntryMounted, 3000);
     }
 
     // 切换抽屉
@@ -8281,6 +8359,7 @@ if (window.GGP_YaliPhone_Loaded || window.GGP_YuzukiPhoneSeedream_Loaded) {
                     bindPhonePanelViewportGuards();
                     bindNewChatPhoneDataMigration();
                     createTopPanel();
+                    startPhoneEntryWatcher();
                     createInlineReplyButton();
                     schedulePhoneUpdateNotices();
                     startWechatOnlineProactiveScheduler();
