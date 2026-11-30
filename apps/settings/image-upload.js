@@ -312,7 +312,7 @@ export class ImageUploadManager {
             const next = [
                 nextItem,
                 ...normalizedList.filter(item => this._normalizeBackgroundPath(item?.path || item) !== path)
-            ].slice(0, 1000);
+            ];
             await this.storage.set('phone_album_upload_index', JSON.stringify(next));
         } catch (e) {
             console.warn('[ImageUpload] 记录相册上传索引失败:', e);
@@ -336,7 +336,7 @@ export class ImageUploadManager {
         if (!path || !/^\/backgrounds\/phone_[^?#]+/i.test(path)) return;
         const deleted = this._readAlbumDeletedSet();
         deleted.add(path);
-        await this.storage.set(this.albumDeletedKey, JSON.stringify(Array.from(deleted).slice(-500)));
+        await this.storage.set(this.albumDeletedKey, JSON.stringify(Array.from(deleted)));
     }
 
     async _unmarkAlbumDeletedPath(pathLike) {
@@ -344,7 +344,7 @@ export class ImageUploadManager {
         if (!path) return;
         const deleted = this._readAlbumDeletedSet();
         if (!deleted.delete(path)) return;
-        await this.storage.set(this.albumDeletedKey, JSON.stringify(Array.from(deleted).slice(-500)));
+        await this.storage.set(this.albumDeletedKey, JSON.stringify(Array.from(deleted)));
     }
 
     async _removeAlbumUploadIndexPath(pathLike) {

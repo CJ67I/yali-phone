@@ -95,6 +95,7 @@ if (window.GGP_YuzukiPhoneSeedream_Loaded) {
     let promptManager = null;
     let ttsManager = null;
     let imageGenerationManager = null;
+    let personalImageLibrary = null;
     let worldbookManager = null;
     let modulesLoaded = false;
     let _lastWechatChatId = null; // 🔥 防串味：记录上一次处理微信数据的 chatId
@@ -1039,6 +1040,7 @@ if (window.GGP_YuzukiPhoneSeedream_Loaded) {
             promptManagerModule,    // 👈 新增：全局提示词中枢
             ttsManagerModule,
             imageGenerationManagerModule,
+            personalImageLibraryModule,
             worldbookManagerModule
         ] = await Promise.all([
             import('./config/apps.js'),
@@ -1048,6 +1050,7 @@ if (window.GGP_YuzukiPhoneSeedream_Loaded) {
         import('./config/prompt-manager.js?v=20260726-video-background'),  // 👈 取消懒加载
             import('./config/tts-manager.js?v=20260607-mimo-relay-worker'),
         import('./config/image-generation-manager.js?v=20260726-video-background'),
+            import('./config/personal-image-library.js?v=20260730-personal-lib'),
             import('./config/worldbook-manager.js')
         ]);
 
@@ -1058,6 +1061,7 @@ if (window.GGP_YuzukiPhoneSeedream_Loaded) {
         PromptManager = promptManagerModule.PromptManager; // 👈 绑定类
         TtsManager = ttsManagerModule.TtsManager;
         ImageGenerationManager = imageGenerationManagerModule.ImageGenerationManager;
+        const PersonalImageLibraryManager = personalImageLibraryModule.PersonalImageLibraryManager;
         WorldbookManager = worldbookManagerModule.WorldbookManager;
 
         // 初始化核心对象
@@ -1070,6 +1074,7 @@ if (window.GGP_YuzukiPhoneSeedream_Loaded) {
         promptManager = new PromptManager(storage);
         ttsManager = new TtsManager(storage);
         imageGenerationManager = new ImageGenerationManager(storage);
+        personalImageLibrary = new PersonalImageLibraryManager(storage);
         worldbookManager = new WorldbookManager(storage);
         promptManager.ensureLoaded(); // 强制把所有提示词立即读入内存待命
 
@@ -4464,8 +4469,20 @@ if (window.GGP_YuzukiPhoneSeedream_Loaded) {
             }
         };
 
-        setInterval(inject, 1000);
-        inject();
+        let injectTimer = null;
+        const scheduleInject = () => {
+            if (document.getElementById(qrScriptContainerId)) return;
+            if (injectTimer) clearTimeout(injectTimer);
+            injectTimer = setTimeout(inject, 400);
+        };
+        const observeHost = getInlineReplyHost() || document.getElementById('qr--bar') || document.getElementById('send_form');
+        if (observeHost && typeof MutationObserver !== 'undefined') {
+            const observer = new MutationObserver(scheduleInject);
+            observer.observe(observeHost, { childList: true, subtree: true });
+        } else {
+            setInterval(scheduleInject, 2500);
+        }
+        scheduleInject();
     }
 
     // 创建顶部面板按钮
@@ -8204,6 +8221,7 @@ if (window.GGP_YuzukiPhoneSeedream_Loaded) {
                 promptManager: null,
                 ttsManager: ttsManager,
                 imageGenerationManager: imageGenerationManager,
+                personalImageLibrary: personalImageLibrary,
                 worldbookManager: worldbookManager,
                 applyPhoneShellScale: applyPhoneShellScale,
                 applyGlobalTextColor: applyGlobalTextColor,

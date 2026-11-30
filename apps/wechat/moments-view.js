@@ -1083,7 +1083,17 @@ export class MomentsView {
     async _buildMomentPersonalImageReferences(moment = null, index = 0) {
         const contact = this._resolveMomentPersonalReferenceContact(moment, index);
         if (!contact) return [];
-        const referenceImage = String(contact.naiReferenceImage || contact.referenceImage || '').trim();
+        let referenceImage = String(contact.naiReferenceImage || contact.referenceImage || '').trim();
+        if (!referenceImage) {
+            const library = window.VirtualPhone?.personalImageLibrary;
+            if (library?.resolveStableContactReferencePath) {
+                const promptText = String(moment?.images?.[index]?.prompt || moment?.content || '').trim();
+                referenceImage = await library.resolveStableContactReferencePath(contact, {
+                    wechatData: this.app?.wechatData,
+                    promptText
+                });
+            }
+        }
         if (!referenceImage || contact.naiReferenceEnabled === false || contact.naiReferenceEnabled === 'false') return [];
         try {
             const image = await this._imageUrlToMomentReferenceDataUrl(referenceImage);

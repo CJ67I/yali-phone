@@ -899,7 +899,18 @@ export class DiaryData {
         if (String(photo.type || '') !== '个人图片') return [];
         const contact = await this._resolveDiaryPhotoContact(photo, entry);
         if (!contact) return [];
-        const referenceImage = String(contact.naiReferenceImage || contact.referenceImage || '').trim();
+        let referenceImage = String(contact.naiReferenceImage || contact.referenceImage || '').trim();
+        if (!referenceImage) {
+            const library = window.VirtualPhone?.personalImageLibrary;
+            const wechatData = window.VirtualPhone?.wechatApp?.wechatData;
+            if (library?.resolveStableContactReferencePath && wechatData) {
+                const promptText = String(photo?.prompt || photo?.description || '').trim();
+                referenceImage = await library.resolveStableContactReferencePath(contact, {
+                    wechatData,
+                    promptText
+                });
+            }
+        }
         if (!referenceImage || contact.naiReferenceEnabled === false || contact.naiReferenceEnabled === 'false') return [];
         try {
             const image = await this._imageUrlToDiaryReferenceDataUrl(referenceImage);

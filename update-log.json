@@ -5,6 +5,8 @@
             "items": [
                 "【新增】接入 AtlasCloud Seedream 生图（异步提交 generateImage + 轮询 prediction）。",
                 "【调整】扩展标识与安装目录改为 yuzuki-phone-seedream，避免与原版 yuzuki-phone 目录冲突。",
+                "【新增】个人形象图库：首次为联系人稳定匹配参考图，支持关键词网络搜图入库。",
+                "【调整】取消相册上传索引 1000 条上限，优化相册缓存与 Seedream 轮询。",
                 "【调整】默认生图供应商切换为 Seedream / AtlasCloud。"
             ]
         },

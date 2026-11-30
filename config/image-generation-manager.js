@@ -4184,8 +4184,8 @@ export class ImageGenerationManager {
         const id = String(predictionId || '').trim();
         if (!id) throw new Error('Seedream 未返回 prediction id');
         const pollUrl = `${baseUrl}/api/v1/model/prediction/${encodeURIComponent(id)}`;
-        const maxAttempts = Math.max(1, Number(options.maxPollAttempts) || 150);
-        const intervalMs = Math.max(500, Number(options.pollIntervalMs) || 2000);
+        const maxAttempts = Math.max(1, Number(options.maxPollAttempts) || 120);
+        const intervalMs = Math.max(500, Number(options.pollIntervalMs) || 1800);
 
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
             if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -4214,7 +4214,11 @@ export class ImageGenerationManager {
                 const errMsg = data?.error || data?.message || payload?.error || payload?.message || 'Generation failed';
                 throw new Error(`Seedream 生成失败：${String(errMsg).slice(0, 220)}`);
             }
-            await this._sleep(intervalMs, options.signal);
+            const pending = !status || status === 'pending' || status === 'processing' || status === 'queued' || status === 'running';
+            const waitMs = pending
+                ? Math.min(6000, intervalMs + Math.floor(attempt / 6) * 250)
+                : intervalMs;
+            await this._sleep(waitMs, options.signal);
         }
         throw new Error('Seedream 生成超时，请稍后重试');
     }

@@ -20,6 +20,11 @@ import {
     ensurePhoneContextLimitSetting,
     normalizePhoneContextLimit
 } from '../../config/context-settings.js';
+import {
+    PersonalImageLibraryManager,
+    renderPersonalImageLibrarySettings,
+    bindPersonalImageLibrarySettings
+} from '../../config/personal-image-library.js?v=20260730-personal-lib';
 
 const DEFAULT_DOUBAO_CLONE_WORKER_URL = '';
 const DEFAULT_MIMO_TTS_RELAY_URL = '';
@@ -3121,6 +3126,24 @@ export class SettingsApp {
         await this.storage.set('phone-image-novelai-vibe-groups', JSON.stringify(this._normalizeNovelAIVibeGroups(groups)));
     }
 
+    _getPersonalImageLibraryManager() {
+        if (window.VirtualPhone?.personalImageLibrary) {
+            return window.VirtualPhone.personalImageLibrary;
+        }
+        if (!this._personalImageLibraryManager) {
+            this._personalImageLibraryManager = new PersonalImageLibraryManager(this.storage);
+        }
+        return this._personalImageLibraryManager;
+    }
+
+    _renderPersonalImageLibrarySection() {
+        return renderPersonalImageLibrarySettings(
+            (value) => this._escapeHtml(value),
+            this.storage,
+            this._getPersonalImageLibraryManager()
+        );
+    }
+
     renderImageGenerationSection() {
         const provider = String(this.storage.get('phone-image-provider') || 'seedream').trim() || 'seedream';
         const enabled = this.storage.get('phone-image-enabled') === true || this.storage.get('phone-image-enabled') === 'true';
@@ -3450,6 +3473,8 @@ export class SettingsApp {
                     <div class="setting-desc" id="phone-image-test-seedream-result" style="margin-top: 6px;">按 AtlasCloud 异步流程：提交 generateImage → 轮询 prediction。</div>
                 </div>
             </div>
+
+            ${this._renderPersonalImageLibrarySection()}
 
             <div class="setting-section" id="phone-image-novelai-section" style="${novelaiDisplay}">
                 <div class="setting-section-title">🎨 NovelAI / NAI</div>
@@ -5412,6 +5437,27 @@ export class SettingsApp {
             const validLimit = Math.max(1, Math.min(50, limit));
             e.target.value = validLimit;
             await this.storage.set('offline-weibo-history-limit', validLimit);
+        });
+
+        bindPersonalImageLibrarySettings({
+            manager: this._getPersonalImageLibraryManager(),
+            storage: this.storage,
+            phoneShell: this.phoneShell,
+            escapeHtml: (value) => this._escapeHtml(value)
+        });
+        document.getElementById('tab-image')?.addEventListener('phone:refreshImageSettings', () => {
+            const tab = document.getElementById('tab-image');
+            if (!tab) return;
+            const imageSection = tab.querySelector('#phone-personal-image-library-section');
+            if (imageSection) {
+                imageSection.outerHTML = this._renderPersonalImageLibrarySection();
+                bindPersonalImageLibrarySettings({
+                    manager: this._getPersonalImageLibraryManager(),
+                    storage: this.storage,
+                    phoneShell: this.phoneShell,
+                    escapeHtml: (value) => this._escapeHtml(value)
+                });
+            }
         });
 
         // 🖼️ 全局生图配置

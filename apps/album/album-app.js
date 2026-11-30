@@ -21,7 +21,14 @@ export class AlbumApp {
         this.albumView = new AlbumView(this);
 
         window.addEventListener('phone:swipeBack', (e) => this.handleSwipeBack(e));
-        window.addEventListener('phone:albumImageDeleted', () => this.refreshIfVisible());
+        window.addEventListener('phone:albumImageDeleted', () => {
+            this.albumData?._invalidateMediaCache?.();
+            this.refreshIfVisible();
+        });
+        window.addEventListener('phone:personalImageLibraryChanged', () => {
+            this.albumData?._invalidateMediaCache?.();
+            this.refreshIfVisible();
+        });
         window.addEventListener('phone:updateWallpaper', () => this.refreshIfVisible());
         window.addEventListener('phone:panelVisibility', event => {
             if (event?.detail?.open === false) this.albumView?.pausePreview?.();

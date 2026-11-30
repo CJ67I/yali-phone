@@ -27,9 +27,20 @@ export class AlbumData {
     constructor(storage) {
         this.storage = storage;
         this.deletedKey = 'phone_album_deleted_paths';
+        this._mediaCache = null;
+        this._invalidateMediaCache = this._invalidateMediaCache.bind(this);
+        window.addEventListener('phone:albumImageDeleted', this._invalidateMediaCache);
+        window.addEventListener('phone:personalImageLibraryChanged', this._invalidateMediaCache);
     }
 
-    getMedia() {
+    _invalidateMediaCache() {
+        this._mediaCache = null;
+    }
+
+    getMedia({ forceRefresh = false } = {}) {
+        if (!forceRefresh && Array.isArray(this._mediaCache)) {
+            return this._mediaCache;
+        }
         const items = new Map();
         const deleted = this._getDeletedSet();
         let order = 0;
@@ -70,7 +81,7 @@ export class AlbumData {
         this._scanRuntimeData(addImage);
         this._scanLocalStorage(addImage);
 
-        return Array.from(items.values())
+        this._mediaCache = Array.from(items.values())
             .sort((a, b) => {
                 const createdDiff = Number(b.createdAt || 0) - Number(a.createdAt || 0);
                 return createdDiff || (a.order - b.order);
@@ -79,6 +90,7 @@ export class AlbumData {
                 ...image,
                 sourceKey: this.getImageSourceKey(image)
             }));
+        return this._mediaCache;
     }
 
     getImages() {
@@ -318,11 +330,30 @@ export class AlbumData {
 
     _scanKnownStores(addImage) {
         const imageManager = window.VirtualPhone?.imageManager;
+        this._scanPersonalImageLibrary(addImage);
         this._scanAlbumUploadIndex(addImage);
         this._scanValue(imageManager?.cache, '本地上传', addImage);
         this._scanValue(this.storage?.get?.('phone-card-time-image'), '时间卡片背景', addImage);
         this._scanValue(this.storage?._getChatMetadataStore?.(), '聊天数据', addImage);
         this._scanValue(this.storage?._getExtensionSettingsStore?.(), '全局设置', addImage);
+    }
+
+    _scanPersonalImageLibrary(addImage) {
+        try {
+            const fromManager = window.VirtualPhone?.personalImageLibrary?.getItems?.();
+            const rawItems = Array.isArray(fromManager) ? fromManager : null;
+            let items = rawItems;
+            if (!items) {
+                const raw = this.storage?.get?.('phone_personal_image_library', '[]');
+                const list = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
+                items = Array.isArray(list) ? list : [];
+            }
+            items.forEach((item) => {
+                addImage(item?.path, '个人形象图库', {
+                    createdAt: Number(item?.createdAt || 0)
+                });
+            });
+        } catch (e) { }
     }
 
     _scanAlbumUploadIndex(addImage) {
@@ -532,7 +563,7 @@ export class AlbumData {
         const normalized = this.normalizePath(pathLike);
         if (!normalized) return;
         deleted.add(normalized);
-        await this.storage?.set?.(this.deletedKey, JSON.stringify(Array.from(deleted).slice(-500)));
+        await this.storage?.set?.(this.deletedKey, JSON.stringify(Array.from(deleted)));
     }
 
     async _removeUploadIndexPath(pathLike) {
