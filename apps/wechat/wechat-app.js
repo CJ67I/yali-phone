@@ -6554,6 +6554,51 @@ export class WechatApp {
                     </div>
                 </div>
 
+                <!-- 性行为次数统计模板 -->
+                <div style="background: #fff; border-radius: 12px; margin: 15px; padding: 15px;">
+                    <div style="font-size: 14px; font-weight: 600; color: #333; margin-bottom: 8px;">
+                        性行为次数统计模板
+                    </div>
+                    <div style="font-size: 12px; color: #888; line-height: 1.45; margin-bottom: 10px;">
+                        每行一个统计项（也可用逗号分隔）。AI 只会累加这些白名单项目；单条回复每项最多增加的次数可在下方限制。
+                    </div>
+                    <textarea id="wechat-sex-act-template-input" placeholder="做爱&#10;内射&#10;乳交&#10;口交" style="
+                        width: 100%;
+                        min-height: 88px;
+                        padding: 8px 10px;
+                        border: 1px solid #e5e5e5;
+                        border-radius: 8px;
+                        font-size: 13px;
+                        line-height: 1.4;
+                        resize: vertical;
+                        box-sizing: border-box;
+                        font-family: inherit;
+                    ">${escapeChatCssHtml((this.wechatData.getSexActTemplate?.() || []).join('\n'))}</textarea>
+                    <div style="display:flex; gap:10px; align-items:center; margin-top:10px;">
+                        <label style="flex:1; font-size:12px; color:#444;">
+                            单条上限
+                            <input type="number" id="wechat-sex-count-cap-input" min="1" max="20" step="1"
+                                   value="${this.wechatData.getSexCountPerReplyCap?.() || 3}"
+                                   style="width:64px; margin-left:6px; padding:4px 6px; border:1px solid #e5e5e5; border-radius:6px; font-size:12px;">
+                        </label>
+                        <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:#444; flex:0 0 auto;">
+                            <input type="checkbox" id="wechat-sex-count-notify-input" ${this.wechatData.isSexCountNotifyEnabled?.() !== false ? 'checked' : ''}>
+                            聊天内提示
+                        </label>
+                    </div>
+                    <button id="wechat-sex-act-template-save" style="
+                        width: 100%;
+                        margin-top: 10px;
+                        padding: 10px 12px;
+                        border: none;
+                        border-radius: 8px;
+                        background: #07c160;
+                        color: #fff;
+                        font-size: 13px;
+                        cursor: pointer;
+                    ">保存模板</button>
+                </div>
+
                 <!-- 表情包 API 设置 -->
                 <div style="background: #fff; border-radius: 12px; margin: 15px; padding: 12px;">
                     <div style="font-size: 13px; font-weight: 600; color: #333; margin-bottom: 8px;">
@@ -6729,6 +6774,21 @@ export class WechatApp {
             this._wechatPanelMode = 'main';
             this.render();
         };
+
+        document.getElementById('wechat-sex-act-template-save')?.addEventListener('click', () => {
+            const raw = String(document.getElementById('wechat-sex-act-template-input')?.value || '');
+            const keys = raw
+                .split(/[\n,，;；]+/)
+                .map(item => String(item || '').trim())
+                .filter(Boolean);
+            const cap = Number.parseInt(document.getElementById('wechat-sex-count-cap-input')?.value, 10);
+            const notify = !!document.getElementById('wechat-sex-count-notify-input')?.checked;
+            this.wechatData.setSexActTemplate?.(keys);
+            this.wechatData.setSexCountPerReplyCap?.(cap);
+            this.wechatData.setSexCountNotifyEnabled?.(notify);
+            this.phoneShell.showNotification('已保存', '性行为统计模板已更新', '✅');
+            this.showSettings();
+        });
 
         document.getElementById('wechat-settings-change-moments-bg')?.addEventListener('click', () => {
             document.getElementById('wechat-settings-moments-bg-upload')?.click();

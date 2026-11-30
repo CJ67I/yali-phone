@@ -246,6 +246,10 @@ export class WechatData {
                             contactGenderMap: data.contactGenderMap || {},
                             contactAvatarGroupMap: data.contactAvatarGroupMap || {},
                             contactAutoAvatarMap: data.contactAutoAvatarMap || {},
+                            contactPersonalImageMap: data.contactPersonalImageMap || {},
+                            sexActTemplate: Array.isArray(data.sexActTemplate) ? data.sexActTemplate : undefined,
+                            sexCountPerReplyCap: data.sexCountPerReplyCap,
+                            sexCountNotifyEnabled: data.sexCountNotifyEnabled,
                             walletByChat: data.walletByChat || {},
                             walletTransactions,
                             honeyInviteLog: data.honeyInviteLog || []
@@ -275,6 +279,10 @@ export class WechatData {
                         contactGenderMap: data.contactGenderMap || {},
                         contactAvatarGroupMap: data.contactAvatarGroupMap || {},
                         contactAutoAvatarMap: data.contactAutoAvatarMap || {},
+                        contactPersonalImageMap: data.contactPersonalImageMap || {},
+                        sexActTemplate: Array.isArray(data.sexActTemplate) ? data.sexActTemplate : undefined,
+                        sexCountPerReplyCap: data.sexCountPerReplyCap,
+                        sexCountNotifyEnabled: data.sexCountNotifyEnabled,
                         walletByChat: walletByChat,
                         walletTransactions,
                         musicListening: data.musicListening || {},
@@ -300,6 +308,10 @@ export class WechatData {
             contactGenderMap: {},
             contactAvatarGroupMap: {},
             contactAutoAvatarMap: {},
+            contactPersonalImageMap: {},
+            sexActTemplate: undefined,
+            sexCountPerReplyCap: undefined,
+            sexCountNotifyEnabled: undefined,
             walletByChat: {},
             walletTransactions: [],
             musicListening: {}
@@ -1278,6 +1290,10 @@ export class WechatData {
                 contactGenderMap: this.data.contactGenderMap || {},
                 contactAvatarGroupMap: this.data.contactAvatarGroupMap || {},
                 contactAutoAvatarMap: this.data.contactAutoAvatarMap || {},
+                contactPersonalImageMap: this.data.contactPersonalImageMap || {},
+                sexActTemplate: Array.isArray(this.data.sexActTemplate) ? this.data.sexActTemplate : undefined,
+                sexCountPerReplyCap: this.data.sexCountPerReplyCap,
+                sexCountNotifyEnabled: this.data.sexCountNotifyEnabled,
                 walletByChat: this.data.walletByChat || {},
                 walletTransactions: this.data.walletTransactions || [],
                 musicListening: this.data.musicListening || {},
@@ -1336,6 +1352,10 @@ export class WechatData {
             contactGenderMap: {},
             contactAvatarGroupMap: {},
             contactAutoAvatarMap: {},
+            contactPersonalImageMap: {},
+            sexActTemplate: undefined,
+            sexCountPerReplyCap: undefined,
+            sexCountNotifyEnabled: undefined,
             walletByChat: {},
             walletTransactions: [],
             musicListening: {}
@@ -2202,6 +2222,17 @@ export class WechatData {
 
         // 🔥 动态拦截表情包与语音（线上模式）
         if ((message.type === 'text' || !message.type) && message.content) {
+            // 二次保险：剥离残留性行为计数标签（不在此累加，避免双计）
+            if (String(message.content).includes('性行为') && typeof this.extractSexActDeltaTags === 'function') {
+                const before = String(message.content);
+                const stripped = this.extractSexActDeltaTags(before);
+                if (stripped?.text !== undefined && stripped.text !== before) {
+                    message.content = stripped.text;
+                    if (!String(message.content || '').trim()) {
+                        return false;
+                    }
+                }
+            }
             const contentStr = message.content.trim();
             const normalizeStickerDirectImageUrl = (rawUrl) => {
                 const value = String(rawUrl || '').trim();
@@ -2234,7 +2265,8 @@ export class WechatData {
                 '语音',
                 '语音条',
                 '音乐',
-                '蜜语'
+                '蜜语',
+                '性行为'
             ].map(normalizeStickerLabel));
             const imageMatch = /^\[(用户照片|个人图片|图片|视频)\]\s*([\s\S]+?)\s*$/.exec(contentStr);
             if (imageMatch) {
@@ -2672,6 +2704,295 @@ getWeekday(date) {
         }
         this.saveData();
         return true;
+    }
+
+    getContactPersonalImageMap() {
+        if (!this.data.contactPersonalImageMap || typeof this.data.contactPersonalImageMap !== 'object') {
+            this.data.contactPersonalImageMap = {};
+        }
+        return this.data.contactPersonalImageMap;
+    }
+
+    getContactPersonalImageAssignment(contactIdOrName) {
+        const key = this._getContactGenderMapKey(contactIdOrName);
+        if (!key) return null;
+        const map = this.getContactPersonalImageMap();
+        const entry = map[key];
+        if (!entry || typeof entry !== 'object') return null;
+        return entry;
+    }
+
+    setContactPersonalImageAssignment(contactIdOrName, assignment = null) {
+        const key = this._getContactGenderMapKey(contactIdOrName);
+        if (!key) return false;
+        const map = this.getContactPersonalImageMap();
+        const path = String(assignment?.path || '').trim();
+        if (!path) {
+            delete map[key];
+        } else {
+            map[key] = {
+                itemId: String(assignment?.itemId || '').trim(),
+                path,
+                assignedAt: Number(assignment?.assignedAt || 0) || Date.now()
+            };
+        }
+        this.saveData();
+        return true;
+    }
+
+    /** 默认性行为统计模板（白名单键） */
+    static get DEFAULT_SEX_ACT_TEMPLATE() {
+        return ['做爱', '内射', '乳交', '口交'];
+    }
+
+    static get DEFAULT_SEX_COUNT_PER_REPLY_CAP() {
+        return 3;
+    }
+
+    _normalizeSexActKey(key = '') {
+        return String(key || '').trim().replace(/\s+/g, '');
+    }
+
+    _normalizeSexActTemplateList(keys = []) {
+        const source = Array.isArray(keys) ? keys : [];
+        const seen = new Set();
+        const result = [];
+        source.forEach((raw) => {
+            const key = this._normalizeSexActKey(raw);
+            if (!key || seen.has(key)) return;
+            seen.add(key);
+            result.push(key);
+        });
+        return result;
+    }
+
+    getSexActTemplate() {
+        const stored = this._normalizeSexActTemplateList(this.data?.sexActTemplate);
+        if (stored.length > 0) return stored;
+        return [...WechatData.DEFAULT_SEX_ACT_TEMPLATE];
+    }
+
+    setSexActTemplate(keys = []) {
+        const next = this._normalizeSexActTemplateList(keys);
+        this.data.sexActTemplate = next.length > 0 ? next : [...WechatData.DEFAULT_SEX_ACT_TEMPLATE];
+        this.saveData();
+        return this.getSexActTemplate();
+    }
+
+    getSexCountPerReplyCap() {
+        const raw = Number(this.data?.sexCountPerReplyCap);
+        if (Number.isFinite(raw) && raw >= 1) return Math.min(20, Math.floor(raw));
+        return WechatData.DEFAULT_SEX_COUNT_PER_REPLY_CAP;
+    }
+
+    setSexCountPerReplyCap(cap) {
+        const next = Number(cap);
+        this.data.sexCountPerReplyCap = (Number.isFinite(next) && next >= 1)
+            ? Math.min(20, Math.floor(next))
+            : WechatData.DEFAULT_SEX_COUNT_PER_REPLY_CAP;
+        this.saveData();
+        return this.getSexCountPerReplyCap();
+    }
+
+    isSexCountNotifyEnabled() {
+        if (this.data?.sexCountNotifyEnabled === undefined || this.data?.sexCountNotifyEnabled === null) {
+            return true;
+        }
+        return this._normalizeBooleanValue(this.data.sexCountNotifyEnabled, true);
+    }
+
+    setSexCountNotifyEnabled(enabled) {
+        this.data.sexCountNotifyEnabled = !!enabled;
+        this.saveData();
+        return this.isSexCountNotifyEnabled();
+    }
+
+    _findContactForSexCounts(contactIdOrName = '') {
+        const lookup = String(contactIdOrName || '').trim();
+        if (!lookup) return null;
+        return this.data.contacts.find(c => c?.id === lookup)
+            || this.data.contacts.find(c => c?.name === lookup)
+            || this.data.contacts.find(c => this._isSameLookupName?.(c?.name, lookup))
+            || null;
+    }
+
+    isContactSexCountEnabled(contactIdOrName = '') {
+        const contact = this._findContactForSexCounts(contactIdOrName);
+        return this._normalizeBooleanValue(contact?.sexCountEnabled, false);
+    }
+
+    setContactSexCountEnabled(contactIdOrName, enabled) {
+        const contact = this._findContactForSexCounts(contactIdOrName);
+        if (!contact) return false;
+        contact.sexCountEnabled = !!enabled;
+        if (!contact.sexCounts || typeof contact.sexCounts !== 'object') {
+            contact.sexCounts = {};
+        }
+        this.saveData();
+        return true;
+    }
+
+    getContactSexCounts(contactIdOrName = '') {
+        const template = this.getSexActTemplate();
+        const contact = this._findContactForSexCounts(contactIdOrName);
+        const raw = (contact?.sexCounts && typeof contact.sexCounts === 'object') ? contact.sexCounts : {};
+        const result = {};
+        template.forEach((key) => {
+            const n = Number.parseInt(raw[key], 10);
+            result[key] = Number.isFinite(n) && n > 0 ? n : 0;
+        });
+        // 保留仍在存档但不在当前模板中的键（改模板后不丢历史）
+        Object.keys(raw).forEach((key) => {
+            const safeKey = this._normalizeSexActKey(key);
+            if (!safeKey || Object.prototype.hasOwnProperty.call(result, safeKey)) return;
+            const n = Number.parseInt(raw[key], 10);
+            result[safeKey] = Number.isFinite(n) && n > 0 ? n : 0;
+        });
+        return result;
+    }
+
+    buildContactSexCountsLine(contactIdOrName = {}) {
+        const contact = (contactIdOrName && typeof contactIdOrName === 'object')
+            ? contactIdOrName
+            : this._findContactForSexCounts(contactIdOrName);
+        if (!contact || !this._normalizeBooleanValue(contact.sexCountEnabled, false)) return '';
+        const counts = this.getContactSexCounts(contact.id || contact.name);
+        const template = this.getSexActTemplate();
+        const parts = template.map((key) => `${key}${counts[key] || 0}`);
+        if (parts.length === 0) return '';
+        return `性行为计数: ${parts.join('; ')}`;
+    }
+
+    /**
+     * 应用本回合增量。只认白名单键与正整数 delta，单键受 per-reply cap 限制。
+     * @returns {{ applied: Object, ignored: string[], contact: object|null }}
+     */
+    applySexCountDeltas(contactIdOrName, deltas = {}, options = {}) {
+        const contact = this._findContactForSexCounts(contactIdOrName);
+        if (!contact) {
+            return { applied: {}, ignored: ['contact_not_found'], contact: null };
+        }
+        if (!this._normalizeBooleanValue(contact.sexCountEnabled, false) && options.force !== true) {
+            return { applied: {}, ignored: ['disabled'], contact };
+        }
+
+        const template = new Set(this.getSexActTemplate());
+        const cap = this.getSexCountPerReplyCap();
+        if (!contact.sexCounts || typeof contact.sexCounts !== 'object') {
+            contact.sexCounts = {};
+        }
+
+        const applied = {};
+        const ignored = [];
+        const source = (deltas && typeof deltas === 'object') ? deltas : {};
+
+        Object.keys(source).forEach((rawKey) => {
+            const key = this._normalizeSexActKey(rawKey);
+            if (!key || !template.has(key)) {
+                ignored.push(rawKey || key || '');
+                return;
+            }
+            let delta = Number.parseInt(source[rawKey], 10);
+            if (!Number.isFinite(delta) || delta <= 0) {
+                ignored.push(key);
+                return;
+            }
+            delta = Math.min(delta, cap);
+            const prev = Number.parseInt(contact.sexCounts[key], 10);
+            const base = Number.isFinite(prev) && prev > 0 ? prev : 0;
+            contact.sexCounts[key] = base + delta;
+            applied[key] = (applied[key] || 0) + delta;
+        });
+
+        if (Object.keys(applied).length > 0) {
+            this.saveData();
+        }
+        return { applied, ignored: ignored.filter(Boolean), contact };
+    }
+
+    /**
+     * UI 纠错：设置绝对值，或传入 { delta: n } 做加减。
+     */
+    adjustSexCount(contactIdOrName, key, valueOrOptions) {
+        const contact = this._findContactForSexCounts(contactIdOrName);
+        if (!contact) return false;
+        const safeKey = this._normalizeSexActKey(key);
+        if (!safeKey) return false;
+        if (!contact.sexCounts || typeof contact.sexCounts !== 'object') {
+            contact.sexCounts = {};
+        }
+
+        const prev = Number.parseInt(contact.sexCounts[safeKey], 10);
+        const base = Number.isFinite(prev) && prev > 0 ? prev : 0;
+        let next = base;
+
+        if (valueOrOptions && typeof valueOrOptions === 'object') {
+            if (Object.prototype.hasOwnProperty.call(valueOrOptions, 'absolute')) {
+                const abs = Number.parseInt(valueOrOptions.absolute, 10);
+                next = Number.isFinite(abs) ? Math.max(0, abs) : base;
+            } else if (Object.prototype.hasOwnProperty.call(valueOrOptions, 'delta')) {
+                const delta = Number.parseInt(valueOrOptions.delta, 10);
+                next = Number.isFinite(delta) ? Math.max(0, base + delta) : base;
+            }
+        } else {
+            const abs = Number.parseInt(valueOrOptions, 10);
+            next = Number.isFinite(abs) ? Math.max(0, abs) : base;
+        }
+
+        contact.sexCounts[safeKey] = next;
+        this.saveData();
+        return true;
+    }
+
+    /**
+     * 解析并剥离 [性行为|做爱+1|内射+1]；同段只取一次。
+     * 群聊带名字：`[性行为|角色名|做爱+1]`
+     * @returns {{ text: string, deltas: Object, actorName: string }}
+     */
+    extractSexActDeltaTags(text = '') {
+        const source = String(text || '');
+        if (!source || !source.includes('性行为')) {
+            return { text: source, deltas: {}, actorName: '' };
+        }
+
+        const tagRegex = /[\[［]\s*性行为\s*[|｜]([^\]］]+)[\]］]/gi;
+        const merged = {};
+        let actorName = '';
+        let matched = false;
+
+        const cleaned = source.replace(tagRegex, (full, body) => {
+            matched = true;
+            const parts = String(body || '')
+                .split(/[|｜]/)
+                .map(part => String(part || '').trim())
+                .filter(Boolean);
+
+            let startIndex = 0;
+            if (parts.length > 0 && !/^[+\-]?\d+$/.test(parts[0]) && !/[+\-=]/.test(parts[0])) {
+                // 首段不含运算符 → 视为角色名
+                if (!actorName) actorName = parts[0];
+                startIndex = 1;
+            }
+
+            for (let i = startIndex; i < parts.length; i += 1) {
+                const token = parts[i];
+                // 只认 键+N / 键+ ；忽略 键=绝对值
+                const m = token.match(/^(.+?)\+(\d+)?$/);
+                if (!m) continue;
+                const key = this._normalizeSexActKey(m[1]);
+                if (!key) continue;
+                const n = m[2] === undefined || m[2] === '' ? 1 : Number.parseInt(m[2], 10);
+                if (!Number.isFinite(n) || n <= 0) continue;
+                merged[key] = (merged[key] || 0) + n;
+            }
+            return '';
+        });
+
+        return {
+            text: matched ? cleaned.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() : source,
+            deltas: merged,
+            actorName: String(actorName || '').trim()
+        };
     }
 
     addContact(contact) {

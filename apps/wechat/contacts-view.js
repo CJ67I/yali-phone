@@ -591,6 +591,9 @@ export class ContactsView {
         const rawReferenceStrength = Number(contact.naiReferenceStrength ?? 0.7);
         const referenceStrength = Math.max(0, Math.min(1, Number.isFinite(rawReferenceStrength) ? rawReferenceStrength : 0.7));
         const naiPromptTags = String(contact.naiPromptTags || contact.imageTags || '').trim();
+        const sexCountEnabled = !!this.app.wechatData?.isContactSexCountEnabled?.(safeContactId);
+        const sexActTemplate = this.app.wechatData?.getSexActTemplate?.() || ['做爱', '内射', '乳交', '口交'];
+        const sexCounts = this.app.wechatData?.getContactSexCounts?.(safeContactId) || {};
         const referencePreviewStyle = referenceImage
             ? `background-image:url('${this._escapeAttr(`${referenceImage}${referenceImage.includes('?') ? '&' : '?'}t=${Date.now()}`)}'); background-size:cover; background-position:center;`
             : '';
@@ -608,6 +611,18 @@ export class ContactsView {
         const buttonStyle = hasShellBg
             ? 'background: rgba(255,255,255,0.76); border: 1px solid rgba(255,255,255,0.52); color: #111;'
             : 'background: #f0f0f0; border: none; color: #333;';
+        const sexCountRowsHtml = sexActTemplate.map((key) => {
+            const count = Number.parseInt(sexCounts[key], 10) || 0;
+            const safeKey = this._escapeAttr(key);
+            return `
+                <div class="edit-contact-sex-count-row" data-key="${safeKey}" style="display:flex; align-items:center; gap:6px; margin-bottom:6px;">
+                    <div style="flex:1; min-width:0; font-size:12px; color:#333; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${this._escapeHtml(key)}</div>
+                    <button type="button" class="edit-contact-sex-minus" data-key="${safeKey}" style="width:26px; height:26px; border:none; border-radius:6px; ${buttonStyle} cursor:pointer;">−</button>
+                    <input type="number" class="edit-contact-sex-count-input" data-key="${safeKey}" min="0" step="1" value="${count}" style="width:52px; height:26px; text-align:center; ${softFieldStyle} border-radius:6px; font-size:12px; box-sizing:border-box;">
+                    <button type="button" class="edit-contact-sex-plus" data-key="${safeKey}" style="width:26px; height:26px; border:none; border-radius:6px; ${buttonStyle} cursor:pointer;">+</button>
+                </div>
+            `;
+        }).join('');
 
         const html = `
             <div class="${shellBg.appClass || 'wechat-app'}" style="${shellBg.appStyle || ''}">
@@ -699,6 +714,23 @@ export class ContactsView {
                                 <option value="female_elder" ${contactAvatarGroup === 'female_elder' ? 'selected' : ''}>年长女</option>
                                 <option value="male_elder" ${contactAvatarGroup === 'male_elder' ? 'selected' : ''}>年长男</option>
                             </select>
+                        </div>
+
+                        <div style="margin-top: 15px; border-top: 1px solid #f0f0f0; padding-top: 15px;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px;">
+                                <div style="font-size: 12px; color: #000; font-weight: 500;">性行为次数统计</div>
+                                <label style="display:flex; align-items:center; gap:6px; font-size:11px; color:#666; flex:0 0 auto;">
+                                    <input type="checkbox" id="edit-contact-sex-count-enabled" ${sexCountEnabled ? 'checked' : ''}>
+                                    开启
+                                </label>
+                            </div>
+                            <div style="font-size: 10px; color: #999; line-height: 1.4; margin-bottom: 8px;">
+                                开启后，聊天中 AI 可用 <b>[性行为|项+1]</b> 自动累加；下方可手动纠错。模板在微信设置中编辑。
+                            </div>
+                            <div id="edit-contact-sex-count-panel" style="${sexCountEnabled ? '' : 'opacity:0.45; pointer-events:none;'}">
+                                ${sexCountRowsHtml || '<div style="font-size:11px; color:#999;">暂无模板项，请先到微信设置添加。</div>'}
+                                <button type="button" id="edit-contact-sex-count-reset" style="margin-top:4px; padding:5px 9px; ${buttonStyle} border-radius:5px; font-size:11px; cursor:pointer;">全部归零</button>
+                            </div>
                         </div>
 
                         <div style="margin-top: 15px; border-top: 1px solid #f0f0f0; padding-top: 15px;">
@@ -1104,6 +1136,60 @@ export class ContactsView {
             flushReferenceAutosave().catch(e => console.warn('专属生图Tag保存失败:', e));
         });
 
+        const syncSexCountPanelState = () => {
+            const enabled = !!query('#edit-contact-sex-count-enabled')?.checked;
+            const panel = query('#edit-contact-sex-count-panel');
+            if (panel) {
+                panel.style.opacity = enabled ? '1' : '0.45';
+                panel.style.pointerEvents = enabled ? 'auto' : 'none';
+            }
+        };
+        const writeSexCountInput = (key, value) => {
+            const safeKey = String(key || '').trim();
+            const input = queryAll('.edit-contact-sex-count-input')
+                .find(el => String(el.dataset.key || '').trim() === safeKey);
+            if (input) input.value = String(Math.max(0, Number.parseInt(value, 10) || 0));
+        };
+        query('#edit-contact-sex-count-enabled')?.addEventListener('change', (e) => {
+            const enabled = !!e.target.checked;
+            this.app.wechatData.setContactSexCountEnabled?.(safeContactId, enabled);
+            syncSexCountPanelState();
+        });
+        queryAll('.edit-contact-sex-minus').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const key = String(btn.dataset.key || '').trim();
+                if (!key) return;
+                this.app.wechatData.adjustSexCount?.(safeContactId, key, { delta: -1 });
+                const counts = this.app.wechatData.getContactSexCounts?.(safeContactId) || {};
+                writeSexCountInput(key, counts[key] || 0);
+            });
+        });
+        queryAll('.edit-contact-sex-plus').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const key = String(btn.dataset.key || '').trim();
+                if (!key) return;
+                this.app.wechatData.adjustSexCount?.(safeContactId, key, { delta: 1 });
+                const counts = this.app.wechatData.getContactSexCounts?.(safeContactId) || {};
+                writeSexCountInput(key, counts[key] || 0);
+            });
+        });
+        queryAll('.edit-contact-sex-count-input').forEach((input) => {
+            input.addEventListener('change', () => {
+                const key = String(input.dataset.key || '').trim();
+                if (!key) return;
+                const absolute = Math.max(0, Number.parseInt(input.value, 10) || 0);
+                this.app.wechatData.adjustSexCount?.(safeContactId, key, { absolute });
+                writeSexCountInput(key, absolute);
+            });
+        });
+        query('#edit-contact-sex-count-reset')?.addEventListener('click', () => {
+            (this.app.wechatData.getSexActTemplate?.() || []).forEach((key) => {
+                this.app.wechatData.adjustSexCount?.(safeContactId, key, { absolute: 0 });
+                writeSexCountInput(key, 0);
+            });
+            this.app.phoneShell.showNotification('已归零', '该联系人的性行为计数已清空', '✅');
+        });
+
         query('#save-edit-contact-btn')?.addEventListener('click', async () => {
             const name = query('#edit-contact-name-input').value.trim();
 
@@ -1151,7 +1237,14 @@ export class ContactsView {
                 naiReferenceEnabled: !!selectedReferenceImage && !!query('#edit-contact-reference-enabled')?.checked,
                 naiReferenceStrength: referenceStrengthValue,
                 naiReferenceInformationExtracted: 1,
-                naiPromptTags: naiPromptTagsValue
+                naiPromptTags: naiPromptTagsValue,
+                sexCountEnabled: !!query('#edit-contact-sex-count-enabled')?.checked
+            });
+            queryAll('.edit-contact-sex-count-input').forEach((input) => {
+                const key = String(input.dataset.key || '').trim();
+                if (!key) return;
+                const absolute = Math.max(0, Number.parseInt(input.value, 10) || 0);
+                this.app.wechatData.adjustSexCount?.(safeContactId, key, { absolute });
             });
             this.app.wechatData.setContactGender?.(
                 safeContactId,

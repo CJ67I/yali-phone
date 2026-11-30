@@ -60,6 +60,7 @@ export class ChatView {
         this._wechatTtsCacheOrder = [];
         this._wechatTtsCacheLimit = 24;
         this._imagePromptGenerationLocks = new Set();
+        this._wechatReferenceDataUrlCache = new Map();
         this.customEmojiSelectionMode = false;
         this.customEmojiManageMenuOpen = false;
         this.selectedCustomEmojiIds = new Set();
@@ -2170,6 +2171,98 @@ export class ChatView {
         ]);
     }
 
+    _resolveSexCountTargetContact({ targetChat = null, actorName = '', isGroupChat = false } = {}) {
+        const data = this.app?.wechatData;
+        if (!data) return null;
+        const named = String(actorName || '').trim();
+        if (named) {
+            return data.findContactByNameLoose?.(named, { includeChats: false })
+                || data.getContactByName?.(named)
+                || data._findContactForSexCounts?.(named)
+                || null;
+        }
+        if (isGroupChat) return null;
+        const contactId = String(targetChat?.contactId || '').trim();
+        if (contactId) {
+            const byId = data.getContact?.(contactId);
+            if (byId) return byId;
+        }
+        const chatName = String(targetChat?.name || '').trim();
+        if (!chatName) return null;
+        return data.findContactByNameLoose?.(chatName, { includeChats: false })
+            || data.getContactByName?.(chatName)
+            || null;
+    }
+
+    /**
+     * 从 AI 原文抽出 [性行为|...] 增量标签，累加到联系人并剥离可见文本。
+     */
+    _consumeSexActDeltaTagsFromAiText(rawText = '', { targetChat = null, isGroupChat = false } = {}) {
+        const data = this.app?.wechatData;
+        const source = String(rawText || '');
+        if (!data?.extractSexActDeltaTags) {
+            return { text: source, applied: {}, contact: null };
+        }
+
+        const extracted = data.extractSexActDeltaTags(source);
+        const deltas = extracted?.deltas && typeof extracted.deltas === 'object' ? extracted.deltas : {};
+        if (Object.keys(deltas).length === 0) {
+            return { text: extracted?.text ?? source, applied: {}, contact: null };
+        }
+
+        const contact = this._resolveSexCountTargetContact({
+            targetChat,
+            actorName: extracted.actorName,
+            isGroupChat
+        });
+        if (!contact) {
+            return { text: extracted.text, applied: {}, contact: null };
+        }
+
+        const result = data.applySexCountDeltas(contact.id || contact.name, deltas) || {};
+        const applied = result.applied && typeof result.applied === 'object' ? result.applied : {};
+
+        if (Object.keys(applied).length > 0
+            && data.isSexCountNotifyEnabled?.()
+            && targetChat?.id) {
+            const summary = Object.keys(applied)
+                .map(key => `${key}+${applied[key]}`)
+                .join('，');
+            try {
+                data.addMessage(targetChat.id, {
+                    from: 'system',
+                    type: 'system',
+                    content: `记录：${summary}`
+                });
+            } catch (e) {
+                console.warn('性行为计数系统提示写入失败:', e);
+            }
+        }
+
+        return {
+            text: extracted.text,
+            applied,
+            contact: result.contact || contact
+        };
+    }
+
+    _buildSexActPromptRules({ targetChat = null, isGroupChat = false } = {}) {
+        if (isGroupChat) return '';
+        const data = this.app?.wechatData;
+        if (!data) return '';
+        const contact = this._resolveSexCountTargetContact({ targetChat, isGroupChat: false });
+        if (!contact || !data.isContactSexCountEnabled?.(contact.id || contact.name)) return '';
+        const template = data.getSexActTemplate?.() || [];
+        if (!Array.isArray(template) || template.length === 0) return '';
+        const list = template.join('、');
+        return [
+            '【性行为计数（增量）】',
+            `模板项：${list}`,
+            '仅当本回合确实发生对应行为时，在消息中额外输出一次隐藏标签，格式：[性行为|项+1|项+1]；可写多项。',
+            '只写本回合增量，禁止输出绝对值或复述全部计数；无变化则整段标签都不输出。标签会被系统剥离，用户看不到。'
+        ].join('\n');
+    }
+
     _renderGroupCallParticipantsStrip(chat = null) {
         const targetChat = chat || this.app.currentChat;
         if (!targetChat || targetChat.type !== 'group') return '';
@@ -4271,6 +4364,8 @@ renderChatRoom(chat) {
         const safeUrl = String(url || '').trim();
         if (!safeUrl) return '';
         if (safeUrl.startsWith('data:image/')) return safeUrl;
+        const cached = this._wechatReferenceDataUrlCache.get(safeUrl);
+        if (cached) return cached;
         const response = await fetch(safeUrl, {
             credentials: 'include',
             cache: 'no-store'
@@ -4286,6 +4381,7 @@ renderChatRoom(chat) {
             reader.readAsDataURL(blob);
         });
         if (!dataUrl.startsWith('data:image/')) return '';
+        this._wechatReferenceDataUrlCache.set(safeUrl, dataUrl);
         return dataUrl;
     }
 
@@ -4342,7 +4438,17 @@ renderChatRoom(chat) {
     async _buildWechatPersonalImageReferences(message = {}) {
         const contact = this._resolveWechatPersonalReferenceContact(message);
         if (!contact) return [];
-        const referenceImage = String(contact.naiReferenceImage || contact.referenceImage || '').trim();
+        let referenceImage = String(contact.naiReferenceImage || contact.referenceImage || '').trim();
+        if (!referenceImage) {
+            const library = window.VirtualPhone?.personalImageLibrary;
+            if (library?.resolveStableContactReferencePath) {
+                const promptText = String(message?.imagePrompt || message?.content || '').trim();
+                referenceImage = await library.resolveStableContactReferencePath(contact, {
+                    wechatData: this.app?.wechatData,
+                    promptText
+                });
+            }
+        }
         if (!referenceImage || contact.naiReferenceEnabled === false || contact.naiReferenceEnabled === 'false') return [];
         try {
             const image = await this._imageUrlToWechatReferenceDataUrl(referenceImage);
@@ -9465,6 +9571,17 @@ renderChatRoom(chat) {
                 source: 'wechat_online'
             });
             aiRawText = wangxiangTaskTokens.text;
+
+            // 性行为次数：优先抽出增量标签并累加，避免进入可见气泡
+            try {
+                const sexActConsumed = this._consumeSexActDeltaTagsFromAiText(aiRawText, {
+                    targetChat: targetChat || this.app.currentChat,
+                    isGroupChat
+                });
+                aiRawText = sexActConsumed?.text ?? aiRawText;
+            } catch (sexActError) {
+                console.warn('性行为计数标签解析失败:', sexActError);
+            }
             
             let triggerOffline = false;
             const isWechatInteropModeEnabledForOfflineTransfer = () => {
@@ -10686,6 +10803,10 @@ renderChatRoom(chat) {
                 if (currentContact.remark) {
                     contactNotes.push(`备注：${currentContact.remark}`);
                 }
+                const sexCountsLine = this.app.wechatData.buildContactSexCountsLine?.(currentContact) || '';
+                if (sexCountsLine) {
+                    contactNotes.push(sexCountsLine);
+                }
 
                 contactProfileMessage = {
                     role: 'system',
@@ -10958,7 +11079,8 @@ renderChatRoom(chat) {
                         .replace(/\{\{groupMembers\}\}/g, groupMembers)
                         .replace(/\{\{wechatContacts\}\}/g, wechatContactsList)
                         .replace(/\{\{customEmojiList\}\}/g, customEmojiList)
-                        .replace(/\{\{personalImageTagInfo\}\}/g, personalImageTagInfo);
+                        .replace(/\{\{personalImageTagInfo\}\}/g, personalImageTagInfo)
+                        .replace(/\{\{sexActTemplateList\}\}/g, '无');
                 } else if (promptManager?.getPromptForFeature) {
                     // 单聊模式
                     systemPrompt = promptManager.getPromptForFeature('wechat', 'online') || '';
@@ -10969,7 +11091,13 @@ renderChatRoom(chat) {
                         .replace(/\{\{commonGroupNames\}\}/g, commonGroupNamesForSingleChat.length > 0 ? commonGroupNamesForSingleChat.join('、') : '无')
                         .replace(/\{\{commonGroupList\}\}/g, commonGroupListForSingleChat || '无')
                         .replace(/\{\{customEmojiList\}\}/g, customEmojiList)
-                        .replace(/\{\{personalImageTagInfo\}\}/g, personalImageTagInfo);
+                        .replace(/\{\{personalImageTagInfo\}\}/g, personalImageTagInfo)
+                        .replace(/\{\{sexActTemplateList\}\}/g, (this.app.wechatData.getSexActTemplate?.() || []).join('、') || '无');
+
+                    const sexActRules = this._buildSexActPromptRules({ targetChat, isGroupChat: false });
+                    if (sexActRules) {
+                        systemPrompt = `${systemPrompt}\n\n${sexActRules}`;
+                    }
                 }
             } catch (e) {
                 console.warn('⚠️ 获取微信聊天提示词失败:', e);
@@ -11427,7 +11555,8 @@ renderChatRoom(chat) {
                 commonGroupNames: '按【手机微信已有消息】判断',
                 commonGroupList: '按【手机微信已有消息】判断',
                 customEmojiList,
-                personalImageTagInfo: this._buildWechatPersonalImageTagInfo({ targetChat: sampleSingle, isGroupChat: false })
+                personalImageTagInfo: this._buildWechatPersonalImageTagInfo({ targetChat: sampleSingle, isGroupChat: false }),
+                sexActTemplateList: (this.app.wechatData.getSexActTemplate?.() || []).join('、') || '无'
             });
             groupPrompt = normalizePrompt(promptManager?.getPromptForFeature?.('wechat', 'groupChat') || '', {
                 groupName: sampleGroup?.name || '候选微信群',
@@ -11437,7 +11566,8 @@ renderChatRoom(chat) {
                 customEmojiList,
                 personalImageTagInfo: sampleGroup?.type === 'group'
                     ? this._buildWechatPersonalImageTagInfo({ targetChat: sampleGroup, isGroupChat: true })
-                    : allPersonalImageTagInfo
+                    : allPersonalImageTagInfo,
+                sexActTemplateList: '无'
             });
         } catch (e) {
             console.warn('⚠️ 构建微信线上主动触发规则失败:', e);
